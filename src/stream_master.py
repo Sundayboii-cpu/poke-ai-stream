@@ -12,12 +12,10 @@ from bot_brain import PokeBotBrain
 ROMS = {
     "RED": "/content/drive/MyDrive/poke_stream/roms/red.gb",
     "BLUE": "/content/drive/MyDrive/poke_stream/roms/blue.gb",
-    "GREEN": "/content/drive/MyDrive/poke_stream/roms/green.gb",
     "YELLOW": "/content/drive/MyDrive/poke_stream/roms/yellow.gb",
 }
 SAVE_DIR = "/content/drive/MyDrive/poke_stream/saves"
 RTMP_URL = os.getenv("RTMP_URL", "")  # Empty = saves a 30-sec local test_stream.mp4
-IS_JP_GREEN = os.getenv("IS_JP_GREEN", "0") == "1"
 
 WIDTH, HEIGHT = 1280, 720
 GB_W, GB_H = 160, 144
@@ -25,7 +23,6 @@ GB_W, GB_H = 160, 144
 COLORS = {
     "RED": (255, 85, 85),
     "BLUE": (85, 170, 255),
-    "GREEN": (85, 255, 120),
     "YELLOW": (255, 225, 75),
 }
 
@@ -43,7 +40,7 @@ def run_emulator(name, rom_path, frame_buf, status_dict, champ_dict):
         with open(state_file, "rb") as f:
             pyboy.load_state(f)
 
-    bot = PokeBotBrain(name, is_jp_green=(name == "GREEN" and IS_JP_GREEN))
+    bot = PokeBotBrain(name, is_jp_green=False)
     last_save = time.time()
     active_btn = None
     tick = 0
@@ -89,7 +86,7 @@ def run_emulator(name, rom_path, frame_buf, status_dict, champ_dict):
         pyboy.stop()
 
 def simulate_championship(champ_dict):
-    """Runs a round-robin Gen 1 stat & level tournament when all 4 bots finish."""
+    """Runs a 3-way round-robin Gen 1 tournament when all 3 bots finish."""
     names = list(champ_dict.keys())
     scores = {n: 0 for n in names}
     log = ["=== GEN 1 AI CHAMPIONSHIP FINALS ==="]
@@ -99,7 +96,6 @@ def simulate_championship(champ_dict):
             a, b = names[i], names[j]
             pwr_a = sum(p["level"] * 10 + p["stats"]["atk"] + p["stats"]["spc"] for p in champ_dict[a]["party"])
             pwr_b = sum(p["level"] * 10 + p["stats"]["atk"] + p["stats"]["spc"] for p in champ_dict[b]["party"])
-            # Add slight RNG crit/speed variance
             roll_a = pwr_a * random.uniform(0.9, 1.1)
             roll_b = pwr_b * random.uniform(0.9, 1.1)
             winner = a if roll_a >= roll_b else b
@@ -140,11 +136,11 @@ def main():
         procs.append(p)
 
     ffmpeg = start_ffmpeg()
+    # Balanced 3-screen triangle layout: Red & Blue on top, Yellow centered below
     positions = {
         "RED": (100, 15),
         "BLUE": (700, 15),
-        "GREEN": (100, 355),
-        "YELLOW": (700, 355),
+        "YELLOW": (400, 355),
     }
     tournament_log = []
 
@@ -157,18 +153,16 @@ def main():
             for name, (x, y) in positions.items():
                 arr = np.frombuffer(buffers[name].get_obj(), dtype=np.uint8).reshape((GB_H, GB_W, 3))
                 game_img = Image.fromarray(arr).resize((420, 300), Image.NEAREST)
-                # Colored border per game version
                 draw.rectangle([x - 3, y - 3, x + 422, y + 302], outline=COLORS[name], width=3)
                 canvas.paste(game_img, (x, y))
                 draw.text((x, y + 307), status_dict.get(name, name), fill=COLORS[name])
 
-            # Trigger championship banner once all 4 bots reach Hall of Fame
-            if len(champ_dict) == 4 and not tournament_log:
+            if len(champ_dict) == 3 and not tournament_log:
                 tournament_log = simulate_championship(champ_dict)
                 with open(os.path.join(SAVE_DIR, "tournament_results.txt"), "w") as tf:
                     tf.write("\n".join(tournament_log))
 
-            footer = tournament_log[-1] if tournament_log else f"4-WAY GEN 1 AI LIVE RUN | Champions Ready: {len(champ_dict)}/4"
+            footer = tournament_log[-1] if tournament_log else f"3-WAY GEN 1 AI LIVE RUN | Champions Ready: {len(champ_dict)}/3"
             draw.text((100, 692), footer, fill=(240, 240, 240))
 
             ffmpeg.stdin.write(np.asarray(canvas).tobytes())
